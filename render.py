@@ -33,8 +33,13 @@ WALL_RGB = (214, 203, 183)
 GOLD_RGB = (233, 196, 66)
 NAVY_RGB = (52, 84, 120)
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "entry.png")
+
+def _default_out():
+    base = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, "entry.png")
+
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else _default_out()
 
 buf = bytearray(PAPER_RGB * (PAGE_W * PAGE_H))
 
@@ -45,235 +50,228 @@ def put_pixel(x, y, rgb):
         buf[i], buf[i + 1], buf[i + 2] = rgb
 
 
-def spot(cx, cy, r, rgb):
-    r = int(round(r))
-    if r < 1:
-        put_pixel(int(round(cx)), int(round(cy)), rgb)
-        return
-    x0 = int(round(cx)) - r
-    x1 = int(round(cx)) + r
-    y0 = int(round(cy)) - r
-    y1 = int(round(cy)) + r
-    for yy in range(y0, y1 + 1):
-        dy = yy - cy
-        rem = r * r - dy * dy
-        dx = rem ** 0.5 if rem > 0 else 0
-        for xx in range(int(cx - dx), int(cx + dx) + 1):
-            put_pixel(xx, yy, rgb)
-
-
-def stroke(x0, y0, x1, y1, wd, rgb):
-    dx = x1 - x0
-    dy = y1 - y0
-    n = int(max(abs(dx), abs(dy)) * 2) + 1
-    r = max(0.5, wd / 2.0)
-    for i in range(n + 1):
-        t = i / n if n else 0
-        spot(x0 + dx * t, y0 + dy * t, r, rgb)
-
-
-def paint(x0, y0, x1, y1, rgb):
-    for yy in range(int(y0), int(y1)):
-        for xx in range(int(x0), int(x1)):
-            put_pixel(xx, yy, rgb)
-
-
-def frame(x0, y0, x1, y1, wd, rgb):
-    stroke(x0, y0, x1, y0, wd, rgb)
-    stroke(x1, y0, x1, y1, wd, rgb)
-    stroke(x1, y1, x0, y1, wd, rgb)
-    stroke(x0, y1, x0, y0, wd, rgb)
-
-
-def paint_poly(pts, rgb):
-    ys = [p[1] for p in pts]
-    for yy in range(int(min(ys)), int(max(ys)) + 1):
-        xs = []
-        for i in range(len(pts)):
-            x0, y0 = pts[i]
-            x1, y1 = pts[(i + 1) % len(pts)]
-            if (y0 <= yy < y1) or (y1 <= yy < y0):
-                t = (yy - y0) / (y1 - y0) if y1 != y0 else 0
-                xs.append(x0 + t * (x1 - x0))
-        xs.sort()
-        for j in range(0, len(xs) - 1, 2):
-            for xx in range(int(xs[j]), int(xs[j + 1]) + 1):
+def spot(ccx, ccy, rad, rgb):
+    rad = int(round(rad))
+    if rad < 1:
+        put_pixel(int(round(ccx)), int(round(ccy)), rgb)
+    else:
+        lo_x = int(round(ccx)) - rad
+        hi_x = int(round(ccx)) + rad
+        lo_y = int(round(ccy)) - rad
+        hi_y = int(round(ccy)) + rad
+        for yy in range(lo_y, hi_y + 1):
+            dy = yy - ccy
+            rem = rad * rad - dy * dy
+            dx = rem ** 0.5 if rem > 0 else 0
+            for xx in range(int(ccx - dx), int(ccx + dx) + 1):
                 put_pixel(xx, yy, rgb)
 
 
-def paint_oval(cx, cy, rx, ry, rgb):
-    for yy in range(int(cy - ry), int(cy + ry) + 1):
-        dy = (yy - cy) / ry if ry else 0
-        dx = rx * (max(0.0, 1 - dy * dy) ** 0.5)
-        for xx in range(int(cx - dx), int(cx + dx) + 1):
+def stroke(ax, ay, bx, by, wd, rgb):
+    ddx = bx - ax
+    ddy = by - ay
+    steps = int(max(abs(ddx), abs(ddy)) * 2) + 1
+    rr = max(0.5, wd / 2.0)
+    for k in range(steps + 1):
+        t = k / steps if steps else 0
+        spot(ax + ddx * t, ay + ddy * t, rr, rgb)
+
+
+def paint(left, top, right, bottom, rgb):
+    for yy in range(int(top), int(bottom)):
+        for xx in range(int(left), int(right)):
+            put_pixel(xx, yy, rgb)
+
+
+def frame(left, top, right, bottom, wd, rgb):
+    stroke(left, top, right, top, wd, rgb)
+    stroke(right, top, right, bottom, wd, rgb)
+    stroke(right, bottom, left, bottom, wd, rgb)
+    stroke(left, bottom, left, top, wd, rgb)
+
+
+def paint_poly(corners, rgb):
+    span_y = [p[1] for p in corners]
+    for yy in range(int(min(span_y)), int(max(span_y)) + 1):
+        cuts = []
+        for k in range(len(corners)):
+            ax, ay = corners[k]
+            bx, by = corners[(k + 1) % len(corners)]
+            if (ay <= yy < by) or (by <= yy < ay):
+                t = (yy - ay) / (by - ay) if by != ay else 0
+                cuts.append(ax + t * (bx - ax))
+        cuts.sort()
+        for m in range(0, len(cuts) - 1, 2):
+            for xx in range(int(cuts[m]), int(cuts[m + 1]) + 1):
+                put_pixel(xx, yy, rgb)
+
+
+def paint_oval(ccx, ccy, hrad, vrad, rgb):
+    for yy in range(int(ccy - vrad), int(ccy + vrad) + 1):
+        dy = (yy - ccy) / vrad if vrad else 0
+        dx = hrad * (max(0.0, 1 - dy * dy) ** 0.5)
+        for xx in range(int(ccx - dx), int(ccx + dx) + 1):
             put_pixel(xx, yy, rgb)
 
 
 # ---------- stroke letterforms: glyphs on a 6-wide x 10-tall grid (y down) ----------
 # One glyph: a list of strokes; one stroke: a list of (x, y) points.
 GLYPHS = {
-    "A": [[(0, 10), (3, 0), (6, 10)], [(1.5, 5), (4.5, 5)]],
-    "B": [[(0, 0), (0, 10)], [(0, 0), (4, 0), (5, 1), (5, 3), (4, 4), (0, 4)],
-          [(0, 4), (4, 4), (5, 5), (5, 8), (4, 10), (0, 10)]],
-    "C": [[(6, 1), (4, 0), (1, 0), (0, 1), (0, 9), (1, 10), (4, 10), (6, 9)]],
-    "D": [[(0, 0), (0, 10)], [(0, 0), (4, 0), (6, 2), (6, 8), (4, 10), (0, 10)]],
-    "E": [[(0, 0), (0, 10)], [(0, 0), (5, 0)], [(0, 5), (4, 5)], [(0, 10), (5, 10)]],
-    "F": [[(0, 0), (0, 10)], [(0, 0), (5, 0)], [(0, 5), (4, 5)]],
-    "G": [[(6, 1), (4, 0), (1, 0), (0, 1), (0, 9), (1, 10), (4, 10), (6, 9),
-           (6, 6), (3, 6)]],
-    "H": [[(0, 0), (0, 10)], [(6, 0), (6, 10)], [(0, 5), (6, 5)]],
-    "I": [[(3, 0), (3, 10)], [(1, 0), (5, 0)], [(1, 10), (5, 10)]],
-    "J": [[(6, 0), (6, 9), (5, 10), (2, 10), (1, 9)]],
-    "K": [[(0, 0), (0, 10)], [(6, 0), (0, 5)], [(2, 5), (6, 10)]],
-    "L": [[(0, 0), (0, 10)], [(0, 10), (5, 10)]],
-    "M": [[(0, 10), (0, 0), (3, 6), (6, 0), (6, 10)]],
-    "N": [[(0, 10), (0, 0), (6, 10), (6, 0)]],
-    "O": [[(1, 0), (5, 0), (6, 1), (6, 9), (5, 10), (1, 10), (0, 9), (0, 1), (1, 0)]],
-    "P": [[(0, 0), (0, 10)], [(0, 0), (4, 0), (5, 1), (5, 3), (4, 4), (0, 4)]],
-    "Q": [[(1, 0), (5, 0), (6, 1), (6, 9), (5, 10), (1, 10), (0, 9), (0, 1), (1, 0)],
-          [(4, 7), (6, 10)]],
-    "R": [[(0, 0), (0, 10)], [(0, 0), (4, 0), (5, 1), (5, 3), (4, 4), (0, 4)],
-          [(2, 4), (6, 10)]],
-    "S": [[(6, 1), (4, 0), (1, 0), (0, 1), (0, 3), (1, 4), (4, 5), (5, 6),
-           (6, 7), (6, 9), (5, 10), (2, 10), (0, 9)]],
-    "T": [[(3, 0), (3, 10)], [(0, 0), (6, 0)]],
-    "U": [[(0, 0), (0, 9), (1, 10), (5, 10), (6, 9), (6, 0)]],
-    "V": [[(0, 0), (3, 10), (6, 0)]],
-    "W": [[(0, 0), (1.5, 10), (3, 5), (4.5, 10), (6, 0)]],
-    "X": [[(0, 0), (6, 10)], [(6, 0), (0, 10)]],
-    "Y": [[(0, 0), (3, 5), (6, 0)], [(3, 5), (3, 10)]],
-    "Z": [[(0, 0), (6, 0), (0, 10), (6, 10)]],
-    "0": [[(1, 0), (5, 0), (6, 1), (6, 9), (5, 10), (1, 10), (0, 9), (0, 1), (1, 0)],
-          [(1.5, 8), (4.5, 2)]],
-    "1": [[(3, 0), (3, 10)], [(1, 2), (3, 0)], [(1, 10), (5, 10)]],
-    "2": [[(0, 1), (1, 0), (4, 0), (5, 1), (5, 3), (4, 4), (0, 10), (6, 10)]],
-    "3": [[(0, 1), (1, 0), (4, 0), (5, 1), (5, 3), (4, 4), (5, 5), (5, 9),
-           (4, 10), (1, 10), (0, 9)]],
-    "4": [[(0, 7), (5, 0), (5, 10)], [(0, 7), (6, 7)]],
-    "5": [[(5, 0), (0, 0), (0, 4), (4, 4), (5, 5), (5, 9), (4, 10), (1, 10), (0, 9)]],
-    "6": [[(5, 0), (4, 0), (1, 1), (0, 3), (0, 9), (1, 10), (4, 10), (5, 9),
-           (5, 6), (4, 5), (1, 5), (0, 6)]],
-    "7": [[(0, 0), (6, 0), (3, 10)]],
-    "8": [[(1, 0), (5, 0), (6, 1), (6, 4), (5, 5), (1, 5), (0, 4), (0, 1), (1, 0)],
-          [(1, 5), (0, 6), (0, 9), (1, 10), (5, 10), (6, 9), (6, 6), (5, 5)]],
-    "9": [[(0, 1), (1, 0), (5, 0), (6, 1), (6, 6), (5, 7), (1, 7), (0, 6), (0, 1)],
-          [(6, 6), (6, 10), (5, 10)]],
-    "-": [[(0.5, 5), (5.5, 5)]],
-    "/": [[(1, 10), (5, 0)]],
-    "(": [[(4.5, 0.5), (3, 0), (1.5, 2), (1.5, 8), (3, 10), (4.5, 9.5)]],
-    ")": [[(1.5, 0.5), (3, 0), (4.5, 2), (4.5, 8), (3, 10), (1.5, 9.5)]],
-    "+": [[(3, 1), (3, 9)], [(0.5, 5), (5.5, 5)]],
-    "=": [[(0.5, 3.5), (5.5, 3.5)], [(0.5, 6.5), (5.5, 6.5)]],
-    "%": [[(1, 10), (5, 0)],
-          [(1.5, 1), (2.5, 0.5), (3.5, 1), (3.5, 2.5), (2.5, 3.5), (1.5, 3), (1.5, 1)],
-          [(3, 7), (4, 6.5), (5, 7), (5, 8.5), (4, 9.5), (3, 9), (3, 7)]],
-    "$": [[(6, 1), (4, 0), (1, 0), (0, 1), (0, 3), (1, 4), (4, 5), (5, 6),
-           (6, 7), (6, 9), (5, 10), (2, 10), (0, 9)], [(3, -0.5), (3, 10.5)]],
-}
+  "A": [[(0,10),(3,0),(6,10)],[(1.5,5),(4.5,5)]],
+  "B": [[(0,0),(0,10)],[(0,0),(4,0),(5,1),(5,3),(4,4),(0,4)],
+        [(0,4),(4,4),(5,5),(5,8),(4,10),(0,10)]],
+  "C": [[(6,1),(4,0),(1,0),(0,1),(0,9),(1,10),(4,10),(6,9)]],
+  "D": [[(0,0),(0,10)],[(0,0),(4,0),(6,2),(6,8),(4,10),(0,10)]],
+  "E": [[(0,0),(0,10)],[(0,0),(5,0)],[(0,5),(4,5)],[(0,10),(5,10)]],
+  "F": [[(0,0),(0,10)],[(0,0),(5,0)],[(0,5),(4,5)]],
+  "G": [[(6,1),(4,0),(1,0),(0,1),(0,9),(1,10),(4,10),(6,9),
+        (6,6),(3,6)]],
+  "H": [[(0,0),(0,10)],[(6,0),(6,10)],[(0,5),(6,5)]],
+  "I": [[(3,0),(3,10)],[(1,0),(5,0)],[(1,10),(5,10)]],
+  "J": [[(6,0),(6,9),(5,10),(2,10),(1,9)]],
+  "K": [[(0,0),(0,10)],[(6,0),(0,5)],[(2,5),(6,10)]],
+  "L": [[(0,0),(0,10)],[(0,10),(5,10)]],
+  "M": [[(0,10),(0,0),(3,6),(6,0),(6,10)]],
+  "N": [[(0,10),(0,0),(6,10),(6,0)]],
+  "O": [[(1,0),(5,0),(6,1),(6,9),(5,10),(1,10),(0,9),(0,1),(1,0)]],
+  "P": [[(0,0),(0,10)],[(0,0),(4,0),(5,1),(5,3),(4,4),(0,4)]],
+  "Q": [[(1,0),(5,0),(6,1),(6,9),(5,10),(1,10),(0,9),(0,1),(1,0)],
+        [(4,7),(6,10)]],
+  "R": [[(0,0),(0,10)],[(0,0),(4,0),(5,1),(5,3),(4,4),(0,4)],
+        [(2,4),(6,10)]],
+  "S": [[(6,1),(4,0),(1,0),(0,1),(0,3),(1,4),(4,5),(5,6),
+        (6,7),(6,9),(5,10),(2,10),(0,9)]],
+  "T": [[(3,0),(3,10)],[(0,0),(6,0)]],
+  "U": [[(0,0),(0,9),(1,10),(5,10),(6,9),(6,0)]],
+  "V": [[(0,0),(3,10),(6,0)]],
+  "W": [[(0,0),(1.5,10),(3,5),(4.5,10),(6,0)]],
+  "X": [[(0,0),(6,10)],[(6,0),(0,10)]],
+  "Y": [[(0,0),(3,5),(6,0)],[(3,5),(3,10)]],
+  "Z": [[(0,0),(6,0),(0,10),(6,10)]],
+  "0": [[(1,0),(5,0),(6,1),(6,9),(5,10),(1,10),(0,9),(0,1),(1,0)],
+        [(1.5,8),(4.5,2)]],
+  "1": [[(3,0),(3,10)],[(1,2),(3,0)],[(1,10),(5,10)]],
+  "2": [[(0,1),(1,0),(4,0),(5,1),(5,3),(4,4),(0,10),(6,10)]],
+  "3": [[(0,1),(1,0),(4,0),(5,1),(5,3),(4,4),(5,5),(5,9),
+        (4,10),(1,10),(0,9)]],
+  "4": [[(0,7),(5,0),(5,10)],[(0,7),(6,7)]],
+  "5": [[(5,0),(0,0),(0,4),(4,4),(5,5),(5,9),(4,10),(1,10),(0,9)]],
+  "6": [[(5,0),(4,0),(1,1),(0,3),(0,9),(1,10),(4,10),(5,9),
+        (5,6),(4,5),(1,5),(0,6)]],
+  "7": [[(0,0),(6,0),(3,10)]],
+  "8": [[(1,0),(5,0),(6,1),(6,4),(5,5),(1,5),(0,4),(0,1),(1,0)],
+        [(1,5),(0,6),(0,9),(1,10),(5,10),(6,9),(6,6),(5,5)]],
+  "9": [[(0,1),(1,0),(5,0),(6,1),(6,6),(5,7),(1,7),(0,6),(0,1)],
+        [(6,6),(6,10),(5,10)]],
+  "-": [[(0.5,5),(5.5,5)]],
+  "/": [[(1,10),(5,0)]],
+  "(": [[(4.5,0.5),(3,0),(1.5,2),(1.5,8),(3,10),(4.5,9.5)]],
+  ")": [[(1.5,0.5),(3,0),(4.5,2),(4.5,8),(3,10),(1.5,9.5)]],
+  "+": [[(3,1),(3,9)],[(0.5,5),(5.5,5)]],
+  "=": [[(0.5,3.5),(5.5,3.5)],[(0.5,6.5),(5.5,6.5)]],
+  "%": [[(1,10),(5,0)],
+        [(1.5,1),(2.5,0.5),(3.5,1),(3.5,2.5),(2.5,3.5),(1.5,3),(1.5,1)],
+        [(3,7),(4,6.5),(5,7),(5,8.5),(4,9.5),(3,9),(3,7)]],
+  "$": [[(6,1),(4,0),(1,0),(0,1),(0,3),(1,4),(4,5),(5,6),
+        (6,7),(6,9),(5,10),(2,10),(0,9)],[(3,-0.5),(3,10.5)]]}
 
 
-def dot_mark(x, y, s, wd, rgb):
-    paint(x + (2.2 * s), y + (8.2 * s), x + (3.8 * s), y + (10 * s), rgb)
+def dot_mark(px, py, scale, pen, rgb):
+    paint(px + (2.2 * scale), py + (8.2 * scale), px + (3.8 * scale), py + (10 * scale), rgb)
 
 
-def draw_glyph(x, y, s, ch, rgb):
-    """Paint one letterform; x,y = top-left of the 6x10 cell; s = px per unit."""
-    wd = max(1.0, s * 0.32)
-    if ch == " ":
-        return
-    if ch == ".":
-        dot_mark(x, y, s, wd, rgb)
-        return
-    if ch == ",":
-        dot_mark(x, y, s, wd, rgb)
-        stroke(x + 3 * s, y + 9.5 * s, x + 1.5 * s, y + 11.5 * s, wd, rgb)
-        return
-    if ch == ":":
-        paint(x + 2.2 * s, y + 2 * s, x + 3.8 * s, y + 3.8 * s, rgb)
-        paint(x + 2.2 * s, y + 7 * s, x + 3.8 * s, y + 8.8 * s, rgb)
-        return
-    if ch == ";":
-        paint(x + 2.2 * s, y + 2 * s, x + 3.8 * s, y + 3.8 * s, rgb)
-        dot_mark(x, y - 1 * s, s, wd, rgb)
-        stroke(x + 3 * s, y + 8.5 * s, x + 1.5 * s, y + 11.5 * s, wd, rgb)
-        return
-    if ch == "!":
-        stroke(x + 3 * s, y, x + 3 * s, y + 6.5 * s, wd, rgb)
-        dot_mark(x, y, s, wd, rgb)
-        return
-    if ch == "?":
-        for (ax, ay), (bx, by) in [((1, 1.5), (2, 0.5)), ((2, 0.5), (4, 0.5)),
-                                   ((4, 0.5), (5, 1.5)), ((5, 1.5), (5, 3)),
-                                   ((5, 3), (4, 4.5)), ((4, 4.5), (3, 5.5)),
+def draw_glyph(px, py, scale, letter, rgb):
+    """Paint one letterform; px,py = top-left of the 6x10 cell; scale = px per unit."""
+    pen = max(1.0, scale * 0.32)
+    if letter == " ":
+        pass
+    elif letter == ".":
+        dot_mark(px, py, scale, pen, rgb)
+    elif letter == ",":
+        dot_mark(px, py, scale, pen, rgb)
+        stroke(px + 3 * scale, py + 9.5 * scale, px + 1.5 * scale, py + 11.5 * scale, pen, rgb)
+    elif letter == ":":
+        paint(px + 2.2 * scale, py + 2 * scale, px + 3.8 * scale, py + 3.8 * scale, rgb)
+        paint(px + 2.2 * scale, py + 7 * scale, px + 3.8 * scale, py + 8.8 * scale, rgb)
+    elif letter == ";":
+        paint(px + 2.2 * scale, py + 2 * scale, px + 3.8 * scale, py + 3.8 * scale, rgb)
+        dot_mark(px, py - 1 * scale, scale, pen, rgb)
+        stroke(px + 3 * scale, py + 8.5 * scale, px + 1.5 * scale, py + 11.5 * scale, pen, rgb)
+    elif letter == "!":
+        stroke(px + 3 * scale, py, px + 3 * scale, py + 6.5 * scale, pen, rgb)
+        dot_mark(px, py, scale, pen, rgb)
+    elif letter == "?":
+        for (ax, ay), (bx, by) in [((1, 1.5), (2, 0.5)),
+                                   ((2, 0.5), (4, 0.5)),
+                                   ((4, 0.5), (5, 1.5)),
+                                   ((5, 1.5), (5, 3)),
+                                   ((5, 3), (4, 4.5)),
+                                   ((4, 4.5), (3, 5.5)),
                                    ((3, 5.5), (3, 6.5))]:
-            stroke(x + ax * s, y + ay * s, x + bx * s, y + by * s, wd, rgb)
-        dot_mark(x, y, s, wd, rgb)
-        return
-    if ch == "'":
-        stroke(x + 3.5 * s, y, x + 2.5 * s, y + 3 * s, wd, rgb)
-        return
-    if ch == '"':
-        stroke(x + 1.5 * s, y, x + 1 * s, y + 2.5 * s, wd, rgb)
-        stroke(x + 4.5 * s, y, x + 4 * s, y + 2.5 * s, wd, rgb)
-        return
-    if ch in ("·", "•"):
-        paint(x + 2.2 * s, y + 4.2 * s, x + 3.8 * s, y + 5.8 * s, rgb)
-        return
-    strokes = GLYPHS.get(ch)
-    if strokes is None:
-        return
-    for stroke_pts in strokes:
-        for (ax, ay), (bx, by) in zip(stroke_pts, stroke_pts[1:]):
-            stroke(x + ax * s, y + ay * s, x + bx * s, y + by * s, wd, rgb)
+            stroke(px + ax * scale, py + ay * scale, px + bx * scale, py + by * scale, pen, rgb)
+        dot_mark(px, py, scale, pen, rgb)
+    elif letter == "'":
+        stroke(px + 3.5 * scale, py, px + 2.5 * scale, py + 3 * scale, pen, rgb)
+    elif letter == '"':
+        stroke(px + 1.5 * scale, py, px + 1 * scale, py + 2.5 * scale, pen, rgb)
+        stroke(px + 4.5 * scale, py, px + 4 * scale, py + 2.5 * scale, pen, rgb)
+    elif letter in ("·", "•"):
+        paint(px + 2.2 * scale, py + 4.2 * scale, px + 3.8 * scale, py + 5.8 * scale, rgb)
+    else:  # fall back to the glyph table
+        strokes = GLYPHS.get(letter)
+        if strokes is not None:
+            for stroke_pts in strokes:
+                for (ax, ay), (bx, by) in zip(stroke_pts, stroke_pts[1:]):
+                    stroke(px + ax * scale, py + ay * scale, px + bx * scale, py + by * scale, pen, rgb)
 
 
-def measure(s, text):
-    return len(text) * 7 * s
+def measure(scale, txt):
+    return len(txt) * 7 * scale
 
 
-def write_text(x, y, s, text, rgb):
-    text = text.upper().replace("’", "'").replace("–", "-").replace("—", "-")
-    cx = x
-    for ch in text:
-        draw_glyph(cx, y, s, ch, rgb)
-        cx += 7 * s
-    return cx - x
+def write_text(px, py, scale, txt, rgb):
+    txt = txt.upper().replace("’", "'").replace("–", "-").replace("—", "-")
+    cursor = px
+    for letter in txt:
+        draw_glyph(cursor, py, scale, letter, rgb)
+        cursor += 7 * scale
+    return cursor - px
 
 
-def write_centered(x0, x1, y, s, text, rgb):
-    w = measure(s, text)
-    return write_text(x0 + (x1 - x0 - w) / 2, y, s, text, rgb)
+def write_centered(left, right, py, scale, txt, rgb):
+    span = measure(scale, txt)
+    return write_text(left + (right - left - span) / 2, py, scale, txt, rgb)
 
 
-def fold(text, s, max_w):
-    words = text.split()
-    lines = []
-    cur = ""
-    for wd in words:
-        t = (cur + " " + wd).strip()
-        if measure(s, t) <= max_w:
-            cur = t
+def fold(txt, scale, max_w):
+    toks = txt.split()
+    out = []
+    acc = ""
+    for word in toks:
+        cand = (acc + " " + word).strip()
+        if measure(scale, cand) <= max_w:
+            acc = cand
         else:
-            if cur:
-                lines.append(cur)
-            cur = wd
-    if cur:
-        lines.append(cur)
-    return lines
+            if acc:
+                out.append(acc)
+            acc = word
+    if acc:
+        out.append(acc)
+    return out
 
 
-def shrink(text, s, max_w):
-    text = text.upper()
-    if measure(s, text) <= max_w:
-        return text
-    while text and measure(s, text + "...") > max_w:
-        text = text[:-1]
-    return text + "..."
+def shrink(txt, scale, max_w):
+    txt = txt.upper()
+    if measure(scale, txt) <= max_w:
+        return txt
+    while txt and measure(scale, txt + "...") > max_w:
+        txt = txt[:-1]
+    return txt + "..."
 
 
-def rule_line(y, wdt=2, rgb=INK_RGB):
-    stroke(30, y, PAGE_W - 30, y, wdt, rgb)
-    return y + wdt
+def rule_line(yy, th=2, rgb=INK_RGB):
+    stroke(30, yy, PAGE_W - 30, yy, th, rgb)
+    return yy + th
 
 
 # ---------- masthead ----------
@@ -292,7 +290,7 @@ rule_line(104, 1)
 # ---------- hero scene: armoured train + red carpet + two flags ----------
 hero_x0, hero_y0, hero_x1, hero_y1 = MARGIN, 112, PAGE_W - MARGIN, 212
 paint(hero_x0, hero_y0, hero_x1, hero_y1, SKY_RGB)
-# ground
+# the ground strip
 paint(hero_x0, hero_y1 - 22, hero_x1, hero_y1, WALL_RGB)
 # Great Hall columns, faint, far right
 for col_x in (hero_x0 + 830, hero_x0 + 870, hero_x0 + 910):
@@ -337,7 +335,7 @@ stroke(hero_x0, hero_y1, hero_x1, hero_y1, 2, INK_RGB)
 caption = "Kim Jong Un's armoured train in Beijing - first North Korean state visit to China since 1982."
 write_text(MARGIN, 216, 1.0, shrink(caption, 1.0, CONTENT_W), GREY_RGB)
 
-# ---------- lead headline + deck ----------
+# ---------- lead headline plus deck ----------
 write_centered(MARGIN, PAGE_W - MARGIN, 234, 3.0, "KIM ENDS FIRST CHINA VISIT SINCE 1982", INK_RGB)
 deck = fold("After three days of talks, a banquet and a 21-gun salute, the North "
             "Korean leader heads home - as Washington watches.", 1.5, CONTENT_W)
@@ -350,13 +348,12 @@ rule_line(deck_y + 22, 1)
 
 # ---------- band of 6 key numbers ----------
 KEY_NUMBERS = [
-    ("44", "YEARS SINCE LAST", "NK STATE VISIT"),
-    ("3,200", "KM FROM EARTH", "CLIPPER FLYBY"),
-    ("272", "GALLERIES AT", "ART BASEL MIAMI"),
-    ("9", "SCIENCE INSTRUMENTS", "SWITCHED ON"),
-    ("192K", "US JOBLESS CLAIMS", "FORECAST TODAY"),
-    ("3", "DAYS IN CHINA", "KIM'S VISIT"),
-]
+    ("44", "YEARS SINCE " "LAST", "NK STATE " "VISIT"),
+    ("3,200", "KM FROM " "EARTH", "CLIPPER " "FLYBY"),
+    ("272", "GALLERIES " "AT", "ART BASEL " "MIAMI"),
+    ("9", "SCIENCE " "INSTRUMENTS", "SWITCHED " "ON"),
+    ("192K", "US JOBLESS " "CLAIMS", "FORECAST " "TODAY"),
+    ("3", "DAYS IN " "CHINA", "KIM'S " "VISIT")]
 num_box_w = (CONTENT_W - 5 * 7) // 6
 num_y = deck_y + 30
 for i, (num, lab1, lab2) in enumerate(KEY_NUMBERS):
@@ -368,42 +365,59 @@ rule_line(num_y + 52, 1)
 
 # ---------- briefs grid: stories 2-19, 3 columns x 6 rows ----------
 BRIEFS = [
-    ("US - WASHINGTON", "Huang faces Senate over Nvidia chips", "Testifies to Banking panel today."),
-    ("US - MIAMI", "Witkoff, Kushner meet Ukraine team", "Peace talks move to Miami today."),
-    ("SPACE - EARTH", "Europa Clipper slingshots past Earth", "3,200 km pass at 20:14 UTC."),
-    ("US - FORT HOOD", "Hasan execution due today stays paused", "DOJ asks 10th Circuit to lift stay."),
-    ("US - MIAMI", "Art Basel VIP day two, vernissage", "272 galleries from 40+ nations."),
-    ("US - MIAMI", "Pantone Aqua Splash show opens", "Rubell Museum hosts the colour."),
-    ("GAMES - WORLDWIDE", "Thief remaster unlocks at 20:00 UTC", "Out on PS5, Xbox, Switch 2, PC."),
-    ("AUSTRALIA - SYDNEY", "UNSW signs AI centre deal", "Plug and Play backs Aussie AI."),
-    ("AUSTRALIA - COAST", "Bluebottle sting forecast launches", "3-day outlook for NSW beaches."),
-    ("AUSTRALIA - CANBERRA", "MPs hold schools hearing today", "Education inquiry takes evidence."),
-    ("CHINA - BEIJING", "China services PMI due today", "RatingDog index tests 50.7."),
-    ("EUROPE - BRUSSELS", "Eurozone services PMIs due", "Final reads for Spain to Germany."),
-    ("US - JOBS", "Jobless claims due, 192K forecast", "Weekly tally lands at 8:30 ET."),
-    ("US - NEW YORK", "US services PMI due, 54.7 forecast", "Final November read lands today."),
-    ("US - CHICAGO", "Challenger job cuts due today", "November layoffs tally released."),
-    ("AUSTRALIA - CANBERRA", "Trade surplus due, A$1.55bn seen", "Goods balance lands at 9:30 AEDT."),
-    ("JAPAN - TOKYO", "10-year bond auction today", "Tokyo sells debt at 12:35 JST."),
-    ("NEW ZEALAND - WELLINGTON", "ANZ commodity prices due", "Farm prices read lands at 9:00 NZDT."),
-]
+    ("US - WASHINGTON", "Huang faces Senate " "over Nvidia chips",
+     "Testifies to Banking panel " "today."),
+    ("US - MIAMI", "Witkoff, Kushner meet " "Ukraine team",
+     "Peace talks move to Miami " "today."),
+    ("SPACE - EARTH", "Europa Clipper slingshots " "past Earth",
+     "3,200 km pass at 20:14 " "UTC."),
+    ("US - FORT HOOD", "Hasan execution due today " "stays paused",
+     "DOJ asks 10th Circuit to lift " "stay."),
+    ("US - MIAMI", "Art Basel VIP day two, " "vernissage",
+     "272 galleries from 40+ " "nations."),
+    ("US - MIAMI", "Pantone Aqua Splash show " "opens",
+     "Rubell Museum hosts the " "colour."),
+    ("GAMES - WORLDWIDE", "Thief remaster unlocks at " "20:00 UTC",
+     "Out on PS5, Xbox, Switch 2, " "PC."),
+    ("AUSTRALIA - SYDNEY", "UNSW signs AI centre " "deal",
+     "Plug and Play backs Aussie " "AI."),
+    ("AUSTRALIA - COAST", "Bluebottle sting forecast " "launches",
+     "3-day outlook for NSW " "beaches."),
+    ("AUSTRALIA - CANBERRA", "MPs hold schools hearing " "today",
+     "Education inquiry takes " "evidence."),
+    ("CHINA - BEIJING", "China services PMI due " "today",
+     "RatingDog index tests " "50.7."),
+    ("EUROPE - BRUSSELS", "Eurozone services PMIs " "due",
+     "Final reads for Spain to " "Germany."),
+    ("US - JOBS", "Jobless claims due, 192K " "forecast",
+     "Weekly tally lands at 8:30 " "ET."),
+    ("US - NEW YORK", "US services PMI due, 54.7 " "forecast",
+     "Final November read lands " "today."),
+    ("US - CHICAGO", "Challenger job cuts due " "today",
+     "November layoffs tally " "released."),
+    ("AUSTRALIA - CANBERRA", "Trade surplus due, A$1.55bn " "seen",
+     "Goods balance lands at 9:30 " "AEDT."),
+    ("JAPAN - TOKYO", "10-year bond auction " "today",
+     "Tokyo sells debt at 12:35 " "JST."),
+    ("NEW ZEALAND - WELLINGTON", "ANZ commodity prices " "due",
+     "Farm prices read lands at 9:00 " "NZDT.")]
 assert len(BRIEFS) == 18, len(BRIEFS)
 
-GAP = 18
+HGAP = 18
 COLS = 3
-col_w = (CONTENT_W - (COLS - 1) * GAP) // COLS
+col_w = (CONTENT_W - (COLS - 1) * HGAP) // COLS
 ROW_H = 76
 grid_y = num_y + 56
 for idx, (kicker, headline, body) in enumerate(BRIEFS):
-    col, row = idx % COLS, idx // COLS
-    x = MARGIN + col * (col_w + GAP)
-    y = grid_y + row * ROW_H
-    write_text(x, y, 1.0, shrink(kicker, 1.0, col_w), RED_RGB)
-    yy = y + 13
+    cc, rr = idx % COLS, idx // COLS
+    x = MARGIN + cc * (col_w + HGAP)
+    top_y = grid_y + rr * ROW_H
+    write_text(x, top_y, 1.0, shrink(kicker, 1.0, col_w), RED_RGB)
+    ly = top_y + 13
     for ln in fold(headline, 1.6, col_w)[:2]:
-        write_text(x, yy, 1.6, ln, INK_RGB)
-        yy += 19
-    write_text(x, y + 52, 1.0, shrink(body, 1.0, col_w), INK_RGB)
+        write_text(x, ly, 1.6, ln, INK_RGB)
+        ly += 19
+    write_text(x, top_y + 52, 1.0, shrink(body, 1.0, col_w), INK_RGB)
 
 # ---------- batik band (Nusantara motif) + footer ----------
 foot_y = grid_y + 6 * ROW_H + 20
@@ -424,20 +438,20 @@ print("grid bottom ~", grid_y + 6 * ROW_H, "of", PAGE_H)
 print("footer bottom ~", foot_y + 48, "of", PAGE_H)
 
 
-# ---------- PNG encoder (stdlib: zlib + struct) ----------
-def png_chunk(typ, data):
-    c = struct.pack(">I", len(data)) + typ + data
-    return c + struct.pack(">I", zlib.crc32(typ + data) & 0xFFFFFFFF)
+# ---------- PNG writer (stdlib: zlib + struct) ----------
+def png_chunk(kind, payload):
+    piece = struct.pack(">I", len(payload)) + kind + payload
+    return piece + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
 
 
-raw = bytearray()
+scan = bytearray()
 for yy in range(PAGE_H):
-    raw.append(0)
-    raw.extend(buf[yy * PAGE_W * 3:(yy + 1) * PAGE_W * 3])
-png = b"\x89PNG\r\n\x1a\n"
-png += png_chunk(b"IHDR", struct.pack(">IIBBBBB", PAGE_W, PAGE_H, 8, 2, 0, 0, 0))
-png += png_chunk(b"IDAT", zlib.compress(bytes(raw), 9))
-png += png_chunk(b"IEND", b"")
-with open(OUT, "wb") as f:
-    f.write(png)
-print("saved", OUT, len(png), "bytes")
+    scan.append(0)
+    scan.extend(buf[yy * PAGE_W * 3:(yy + 1) * PAGE_W * 3])
+blob = b"\x89PNG\r\n\x1a\n"
+blob += png_chunk(b"IHDR", struct.pack(">IIBBBBB", PAGE_W, PAGE_H, 8, 2, 0, 0, 0))
+blob += png_chunk(b"IDAT", zlib.compress(bytes(scan), 9))
+blob += png_chunk(b"IEND", b"")
+with open(OUT, "wb") as out_f:
+    out_f.write(blob)
+print("wrote", OUT, len(blob), "bytes")
